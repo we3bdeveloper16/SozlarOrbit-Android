@@ -1,0 +1,28 @@
+// Queue-head dispatch regression checks: admission/turn release must trigger the receiver immediately.
+const fs=require('fs'),path=require('path'),assert=require('assert');
+const base=path.join(__dirname,'../app/src/main/java/com/sozlarorbit/app');
+const receiver=fs.readFileSync(path.join(base,'ReminderReceiver.kt'),'utf8');
+const manifest=fs.readFileSync(path.join(__dirname,'../app/src/main/AndroidManifest.xml'),'utf8');
+const helperStart=receiver.indexOf('fun dispatchQueueHeadIfReady(');
+const helperEnd=receiver.indexOf('\n    fun clearDispatchPending',helperStart);
+assert(helperStart>=0 && helperEnd>helperStart,'immediate queue-head dispatcher must exist');
+const helper=receiver.slice(helperStart,helperEnd);
+assert(helper.includes('nextDueTask(context)'),'dispatch must resolve the actual next eligible task');
+assert(helper.includes('PopUpOverlayManager(context).mayOpen(key)'),'dispatch must enforce queue-head ownership');
+assert(helper.includes('isPracticeActive(context)'),'dispatch must not overlap an active practice');
+assert(helper.includes('QuietHours.shift(context, now)'),'dispatch must respect sleep hours');
+assert(helper.includes('context.sendBroadcast(Intent(context, ReminderReceiver::class.java).setAction(ReminderReceiver.ACTION_FIRE))'),'dispatch must fire the reminder receiver immediately');
+assert(helper.includes('KEY_DISPATCH_PENDING') && helper.includes('15_000L'),'dispatch must be de-duplicated');
+const replaceStart=receiver.indexOf('@Synchronized fun replaceTasks(');
+const replaceEnd=receiver.indexOf('\n    @Synchronized fun setPracticeActive',replaceStart);
+const replace=receiver.slice(replaceStart,replaceEnd);
+assert(replace.includes('dispatchQueueHeadIfReady(context, "TASKS_SYNC")'),'queue task sync must trigger dispatch');
+const activeStart=receiver.indexOf('@Synchronized fun setPracticeActive(');
+const activeEnd=receiver.indexOf('\n    @Synchronized fun markTaskStarted',activeStart);
+const active=receiver.slice(activeStart,activeEnd);
+assert(active.includes('dispatchQueueHeadIfReady(context, "PRACTICE_SLOT_RELEASED")'),'released practice slot must trigger next head immediately');
+assert(manifest.includes('<receiver android:name=".ReminderReceiver" android:exported="false" />'),'receiver must be registered');
+const onReceive=receiver.slice(receiver.indexOf('override fun onReceive(context: Context, intent: Intent?)'),receiver.indexOf('private fun showTest',receiver.indexOf('override fun onReceive(context: Context, intent: Intent?)')));
+assert(onReceive.includes('clearDispatchPending(context)'),'receiver must clear dispatch latch');
+assert(onReceive.includes('nextDueTask(context)'),'receiver must revalidate current due task');
+console.log('PASS 8: immediate head dispatch, queue-head gate, no overlap, quiet-hours gate, duplicate latch, slot-release dispatch, registered receiver, receiver revalidation');

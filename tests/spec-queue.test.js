@@ -1,0 +1,22 @@
+// TZ 16: 7–11-testlar (JS mantiq; native Kotlin bu yerda sinalmaydi).
+const fs=require('fs'),path=require('path'),assert=require('assert');
+const h=fs.readFileSync(path.join(__dirname,'../app/src/main/assets/index.html'),'utf8');
+const src=h.slice(h.indexOf('const QUEUE={'),h.indexOf('const clockLeft='));
+const M=60000, store={}; let groups=[];
+const DB={get:(k,d)=>k in store?store[k]:d,set:(k,v)=>{store[k]=v},groups:()=>groups,saveGroups:g=>{groups=g},KEYS:{}};
+const Q=new Function('DB',src+';return QUEUE')(DB);
+const now=Date.now();
+const task=(id,due)=>({key:'group-'+id,kind:'group',groupId:id,priority:1,dueAt:due});
+const due=[task(4,now-1*M),task(1,now-9*M),task(2,now-8*M),task(3,now-7*M)];
+Q.admit(due);
+assert.deepStrictEqual(Q.ids,['group-1','group-2','group-3'],'7, 11: max 3, eng oldin tayyor');
+groups=[[5,6],[6,5]].map(([id,m])=>({groupId:id,status:'active',nextReviewAt:now+m*M}));
+store.so_queue_open_at=now-60*M;
+Q.freeze();
+assert(!groups[0].frozen,'9: 6 daqiqa — davom etadi');
+assert(groups[1].frozen,'8: 5 daqiqa — to‘xtaydi');
+Q.admit(due.filter(x=>x.groupId!==1)); Q.freeze();
+assert.deepStrictEqual(Q.ids,['group-2','group-3','group-4']);
+Q.admit(due.filter(x=>x.groupId>2)); Q.freeze();
+assert(!groups[1].frozen && Math.abs(groups[1].nextReviewAt-Date.now()-5*M)<2000,'10: qolgan vaqtdan davom');
+console.log('PASS');

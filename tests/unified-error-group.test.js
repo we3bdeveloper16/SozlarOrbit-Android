@@ -1,0 +1,22 @@
+// Run: node tests/unified-error-group.test.js
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const html=fs.readFileSync(require('path').join(__dirname,'../app/src/main/assets/index.html'),'utf8');
+const a=html.indexOf('const REVIEWQ = {'), b=html.indexOf('\n};',a)+3;
+assert(a>=0&&b>a,'unified REVIEWQ must exist');
+let words=[];
+const DB={words:()=>words,saveWords:w=>{words=w.map(x=>({...x}));},meta:()=>({groupSize:15})};
+const ctx={DB,WORD_GROUP_SIZE:15,Date,Math}; vm.createContext(ctx);
+vm.runInContext(html.slice(a,b)+';globalThis.R=REVIEWQ;',ctx);
+for(let i=0;i<15;i++) words.push({id:i,en:'w'+i,uz:'t'+i,status:'normal'});
+for(let i=0;i<14;i++) ctx.R.handleAnswer(i,false);
+assert.strictEqual(ctx.R.priorityBatch(),null,'14 wrong items must not create a priority batch');
+ctx.R.handleAnswer(14,false);
+assert.strictEqual(ctx.R.pendingWords().length,15);
+assert.strictEqual(ctx.R.priorityBatch().words.length,15,'15 items create exactly one 15-item priority batch');
+assert(words.every(w=>w.status==='error'),'difficult legacy category is not used');
+ctx.R.handleAnswer(0,false);
+assert.strictEqual(ctx.R.pendingWords().length,15,'repeating same wrong word must not duplicate it');
+ctx.R.handleAnswer(0,true);
+assert.strictEqual(ctx.R.pendingWords().length,14,'correct answer removes the item from the shared error pool');
+assert.strictEqual(ctx.R.priorityBatch(),null,'batch priority clears below 15 pending items');
+console.log('PASS: unified error pool, 15-item threshold, no duplicate, correct-answer removal, no separate difficult status');
